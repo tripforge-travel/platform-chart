@@ -1,0 +1,77 @@
+# Defaults for every TripForge service. A service sets its own values in its repo's
+# deploy/values.yaml (common) and deploy/values-<env>.yaml (per environment).
+
+service:
+  name: ""            # required: the service name (also the `app` label)
+  team: ""            # the owning team
+  port: 8080          # application and actuator port
+
+image:
+  repository: ""      # required
+  tag: ""             # required: <semver>-<sha7>, set by CI
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+# The chart version this service is tested with (Argo CD pins it; informational here).
+chart:
+  version: ""
+
+# The AWS CA bundle for TLS to managed datastores (DocumentDB), from a ConfigMap
+# the platform creates in each namespace; mounted at /certs/rds-ca.pem.
+caBundle:
+  enabled: false
+  configMap: aws-rds-ca
+
+javaOpts: "-XX:MaxRAMPercentage=75"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+
+# Plain environment variables.
+env: {}
+
+# Spring configuration, rendered to /config/application.yaml (a ConfigMap) and
+# loaded on top of the jar's own application.yaml.
+config: {}
+
+# Secrets from AWS Secrets Manager through External Secrets Operator.
+# Each entry becomes one env var: { env: DB_PASSWORD, key: tripforge/perf/booking/db, property: password }
+secrets: []
+secretStore: aws-secrets-manager   # the ClusterSecretStore name
+secretRefresh: 1h
+
+probes:
+  readinessPath: /actuator/health/readiness
+  livenessPath: /actuator/health/liveness
+
+hpa:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  cpuUtilization: 75
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+# Istio traffic rules for calls INTO this service (optional).
+mesh:
+  enabled: false
+  timeout: ""          # e.g. 2s
+  retries: {}          # e.g. { attempts: 2, perTryTimeout: 1s, retryOn: "5xx,connect-failure" }
+  connectionPool: {}   # DestinationRule trafficPolicy.connectionPool
+  outlierDetection: {} # DestinationRule trafficPolicy.outlierDetection
+
+# Set per environment by the platform (platform-gitops/envs/<env>.yaml).
+global:
+  env: ""
+  cluster: ""
+  otlpEndpoint: ""
+  tracesSampleRatio: "0.25"
+  pyroscopeServer: ""
+  kafkaBootstrap: ""

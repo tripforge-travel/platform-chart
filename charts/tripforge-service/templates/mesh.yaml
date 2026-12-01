@@ -1,0 +1,36 @@
+{{- if .Values.mesh.enabled }}
+{{- $host := printf "%s.%s.svc.cluster.local" (include "svc.name" .) .Release.Namespace }}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "svc.name" . }}
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  hosts: [{{ $host }}]
+  http:
+    - route:
+        - destination: { host: {{ $host }}, port: { number: {{ .Values.service.port }} } }
+      {{- with .Values.mesh.timeout }}
+      timeout: {{ . }}
+      {{- end }}
+      {{- with .Values.mesh.retries }}
+      retries: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if or .Values.mesh.connectionPool .Values.mesh.outlierDetection }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ include "svc.name" . }}
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  host: {{ $host }}
+  trafficPolicy:
+    {{- with .Values.mesh.connectionPool }}
+    connectionPool: {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .Values.mesh.outlierDetection }}
+    outlierDetection: {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}
+{{- end }}

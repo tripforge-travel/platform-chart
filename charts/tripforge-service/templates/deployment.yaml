@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "svc.name" . }}
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "svc.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "svc.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "svc.name" . }}
+      containers:
+        - name: {{ include "svc.name" . }}
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ .Values.service.port }} }
+          env:
+            - { name: JAVA_TOOL_OPTIONS, value: {{ printf "%s -javaagent:/app/pyroscope.jar -javaagent:/app/opentelemetry-javaagent.jar" .Values.javaOpts | quote }} }
+            - { name: SPRING_CONFIG_ADDITIONAL_LOCATION, value: "optional:file:/config/" }
+            - { name: OTEL_SERVICE_NAME, value: {{ include "svc.name" . }} }
+            - { name: OTEL_TRACES_EXPORTER, value: otlp }
+            - { name: OTEL_METRICS_EXPORTER, value: none }
+            - { name: OTEL_LOGS_EXPORTER, value: none }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ .Values.global.otlpEndpoint | quote }} }
+            - { name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio }
+            - { name: OTEL_TRACES_SAMPLER_ARG, value: {{ .Values.global.tracesSampleRatio | quote }} }
+            - { name: OTEL_RESOURCE_ATTRIBUTES, value: {{ printf "service.namespace=%s,deployment.environment=%s,k8s.cluster.name=%s" .Release.Namespace .Values.global.env .Values.global.cluster | quote }} }
+            - { name: PYROSCOPE_APPLICATION_NAME, value: {{ include "svc.name" . }} }
+            - { name: PYROSCOPE_SERVER_ADDRESS, value: {{ .Values.global.pyroscopeServer | quote }} }
+            - { name: PYROSCOPE_FORMAT, value: jfr }
+            - { name: PYROSCOPE_LABELS, value: {{ printf "namespace=%s,cluster=%s" .Release.Namespace .Values.global.cluster | quote }} }
+            - { name: KAFKA_BOOTSTRAP, value: {{ .Values.global.kafkaBootstrap | quote }} }
+            {{- range $k, $v := .Values.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- range .Values.secrets }}
+            - name: {{ .env }}
+              valueFrom: { secretKeyRef: { name: {{ include "svc.name" $ }}-secrets, key: {{ .env }} } }
+            {{- end }}
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            {{- if .Values.caBundle.enabled }}
+            - { name: ca, mountPath: /certs, readOnly: true }
+            {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: {{ .Values.probes.readinessPath }}, port: http }
+            periodSeconds: 10
+          startupProbe:
+            httpGet: { path: {{ .Values.probes.livenessPath }}, port: http }
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: {{ .Values.probes.livenessPath }}, port: http }
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap: { name: {{ include "svc.name" . }}-config }
+        {{- if .Values.caBundle.enabled }}
+        - name: ca
+          configMap: { name: {{ .Values.caBundle.configMap }}, items: [{ key: rds-ca.pem, path: rds-ca.pem }] }
+        {{- end }}
