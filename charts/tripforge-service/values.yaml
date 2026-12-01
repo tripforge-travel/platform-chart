@@ -45,6 +45,11 @@ secrets: []
 secretStore: aws-secrets-manager   # the ClusterSecretStore name
 secretRefresh: 1h
 
+# Metrics: pods carry prometheus.io/* annotations (scraped by the spoke's collector);
+# a PodMonitor as well, where the Prometheus operator runs.
+podMonitor:
+  enabled: false
+
 probes:
   readinessPath: /actuator/health/readiness
   livenessPath: /actuator/health/liveness
