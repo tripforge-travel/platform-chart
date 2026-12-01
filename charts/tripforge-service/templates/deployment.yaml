@@ -14,6 +14,9 @@ spec:
       labels: {{- include "svc.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ toYaml .Values.config | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.service.port | quote }}
+        prometheus.io/path: /actuator/prometheus
     spec:
       serviceAccountName: {{ include "svc.name" . }}
       containers:
